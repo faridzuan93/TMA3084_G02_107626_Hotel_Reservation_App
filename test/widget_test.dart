@@ -1,12 +1,13 @@
-// Smoke test for the menu app (lib/main.dart). Run it with: flutter test
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lesson_08_widgets/main.dart';
+import '../lib/main.dart';
 
 void main() {
-  testWidgets('menu shows the title and the first demo', (WidgetTester tester) async {
-    await tester.pumpWidget(const MenuApp());
+  testWidgets('Hotel reservation app loads', (WidgetTester tester) async {
+    await tester.pumpWidget(const HotelReservationApp());
 
-    expect(find.text('Lab 06 Lesson 08: slide demos'), findsOneWidget);
-    expect(find.text('TextField: controller, decoration, keyboard, password'), findsOneWidget);
+    expect(find.text('Book a Room'), findsOneWidget);
+    expect(find.text('Guest name'), findsOneWidget);
+    expect(find.text('Phone number'), findsOneWidget);
+    expect(find.text('Reserve'), findsOneWidget);
   });
 }
