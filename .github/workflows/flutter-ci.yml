@@ -1,0 +1,58 @@
+name: Flutter CI
+
+on:
+  push:
+    branches:
+      - main
+      - lab06-submission
+  pull_request:
+    branches:
+      - main
+      - lab06-submission
+
+jobs:
+  flutter-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Check Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze code
+        run: flutter analyze
+
+      - name: Run tests with coverage
+        run: flutter test --coverage
+
+      - name: Check coverage threshold
+        run: |
+          lines=$(grep '^DA:' coverage/lcov.info)
+          total=$(echo "$lines" | wc -l)
+          covered=$(echo "$lines" | awk -F',' '$2 > 0' | wc -l)
+          percentage=$(awk "BEGIN {printf \"%.2f\", ($covered/$total)*100}")
+
+          echo "Coverage: $covered/$total lines ($percentage%)"
+
+          if awk "BEGIN {exit !($percentage >= 60)}"; then
+            echo "Coverage requirement passed!"
+          else
+            echo "Coverage is below 60%!"
+            exit 1
+          fi
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-coverage-report
+          path: coverage/lcov.info
