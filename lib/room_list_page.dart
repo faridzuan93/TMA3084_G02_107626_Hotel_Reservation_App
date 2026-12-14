@@ -29,9 +29,18 @@ class _RoomListPageState extends State<RoomListPage> {
   static const Color gold = Color(0xFFC9A96A);
   static const Color cream = Color(0xFFF8F5EF);
 
-  final Set<String> _expandedHotelIds = {};
-
   bool _isSelectingHotel = false;
+
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _hotelsStream;
+
+@override
+void initState() {
+  super.initState();
+
+  final firestore = widget.firestore ?? FirebaseFirestore.instance;
+
+  _hotelsStream = firestore.collection('hotels').snapshots();
+}
 
   Future<void> _selectHotel(
     String hotelId,
@@ -191,9 +200,7 @@ class _RoomListPageState extends State<RoomListPage> {
 
             // Load hotels from Cloud Firestore
             StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: (widget.firestore ?? FirebaseFirestore.instance)
-                  .collection('hotels')
-                  .snapshots(),
+            stream: _hotelsStream,
               builder: (context, snapshot) {
                 if (snapshot.connectionState ==
                     ConnectionState.waiting) {
@@ -227,208 +234,143 @@ class _RoomListPageState extends State<RoomListPage> {
                   );
                 }
 
-                return ExpansionPanelList(
-                  elevation: 0,
-                  expandedHeaderPadding:
-                      const EdgeInsets.symmetric(vertical: 4),
-                  expansionCallback: (index, isExpanded) {
-                    final hotelId = hotels[index].id;
+                
+return Column(
+  children: hotels.map((hotelDocument) {
+    final hotel = hotelDocument.data();
+    final hotelId = hotelDocument.id;
 
-                    setState(() {
-                      if (isExpanded) {
-                        _expandedHotelIds.remove(hotelId);
-                      } else {
-                        _expandedHotelIds.add(hotelId);
-                      }
-                    });
-                  },
-                  children: hotels.map((hotelDocument) {
-                    final hotel = hotelDocument.data();
-                    final hotelId = hotelDocument.id;
+    final name = hotel['name']?.toString() ?? 'Unnamed Hotel';
+    final location =
+        hotel['location']?.toString() ?? 'Location unavailable';
+    final description =
+        hotel['description']?.toString() ?? 'No description available.';
+    final price =
+        (hotel['pricePerNight'] as num?)?.toDouble() ?? 0;
+    final rating = (hotel['rating'] as num?)?.toDouble() ?? 0;
 
-                    final name =
-                        hotel['name']?.toString() ?? 'Unnamed Hotel';
-
-                    final location =
-                        hotel['location']?.toString() ??
-                            'Location unavailable';
-
-                    final description =
-                        hotel['description']?.toString() ??
-                            'No description available.';
-
-                    final price =
-                        (hotel['pricePerNight'] as num?)
-                                ?.toDouble() ??
-                            0;
-
-                    final rating =
-                        (hotel['rating'] as num?)?.toDouble() ?? 0;
-
-                    return ExpansionPanel(
-                      isExpanded:
-                          _expandedHotelIds.contains(hotelId),
-                      canTapOnHeader: true,
-                      backgroundColor: Colors.white,
-                      headerBuilder: (context, isExpanded) {
-                        return ListTile(
-                          contentPadding:
-                              const EdgeInsets.symmetric(
-                            horizontal: 16,
-                          ),
-                          leading: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: cream,
-                              borderRadius:
-                                  BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.hotel_outlined,
-                              color: navy,
-                            ),
-                          ),
-                          title: Text(
-                            name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: navy,
-                            ),
-                          ),
-                          subtitle: Text(location),
-                          trailing: Text(
-                            'RM ${price.toStringAsFixed(0)}',
-                            style: const TextStyle(
-                              color: navy,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        );
-                      },
-                      body: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(
-                          20,
-                          8,
-                          20,
-                          20,
-                        ),
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            const Divider(),
-                            const SizedBox(height: 8),
-
-                            Text(
-                              description,
-                              style: TextStyle(
-                                color: Colors.grey.shade700,
-                                height: 1.5,
-                              ),
-                            ),
-
-                            const SizedBox(height: 16),
-
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.star,
-                                  color: gold,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  rating.toStringAsFixed(1),
-                                  style: const TextStyle(
-                                    color: navy,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const Spacer(),
-                                const Text(
-                                  'Per night',
-                                  style: TextStyle(
-                                    color: Colors.grey,
-                                  ),
-                                ),
-                              ],
-                            ),
-
-                            const SizedBox(height: 12),
-
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: cream,
-                                borderRadius:
-                                    BorderRadius.circular(12),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.check_circle_outline,
-                                    color: navy,
-                                    size: 18,
-                                  ),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Comfortable stay guaranteed',
-                                    style: TextStyle(
-                                      color: navy,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            // Select hotel button
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: _isSelectingHotel
-                                    ? null
-                                    : () => _selectHotel(
-                                          hotelId,
-                                          hotel,
-                                        ),
-                                icon: _isSelectingHotel
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child:
-                                            CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.check_circle_outline,
-                                      ),
-                                label: Text(
-                                  _isSelectingHotel
-                                      ? 'Selecting Hotel...'
-                                      : 'Select This Hotel',
-                                ),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: navy,
-                                  foregroundColor: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+    return Card(
+      color: Colors.white,
+      elevation: 1,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: ExpansionTile(
+        key: PageStorageKey<String>(hotelId),
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: cream,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(Icons.hotel_outlined, color: navy),
+        ),
+        title: Text(
+          name,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: navy,
+          ),
+        ),
+        subtitle: Text(location),
+        childrenPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              description,
+              style: TextStyle(
+                color: Colors.grey.shade700,
+                height: 1.5,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              const Icon(Icons.star, color: gold, size: 20),
+              const SizedBox(width: 6),
+              Text(
+                rating.toStringAsFixed(1),
+                style: const TextStyle(
+                  color: navy,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                'RM ${price.toStringAsFixed(0)} per night',
+                style: const TextStyle(
+                  color: navy,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
+            decoration: BoxDecoration(
+              color: cream,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.check_circle_outline,
+                  color: navy,
+                  size: 18,
+                ),
+                SizedBox(width: 8),
+                Text(
+                  'Comfortable stay guaranteed',
+                  style: TextStyle(
+                    color: navy,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _isSelectingHotel
+                  ? null
+                  : () => _selectHotel(hotelId, hotel),
+              icon: _isSelectingHotel
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
                       ),
-                    );
-                  }).toList(),
-                );
+                    )
+                  : const Icon(Icons.check_circle_outline),
+              label: Text(
+                _isSelectingHotel
+                    ? 'Selecting Hotel...'
+                    : 'Select This Hotel',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: navy,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }).toList(),
+);
+
               },
             ),
 
