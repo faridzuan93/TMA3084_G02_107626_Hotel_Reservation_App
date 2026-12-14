@@ -1,4 +1,7 @@
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+
 import 'room_type.dart';
 
 class RoomListPage extends StatefulWidget {
@@ -7,40 +10,103 @@ class RoomListPage extends StatefulWidget {
     required this.preferred,
     required this.guests,
     required this.checkIn,
+    this.reservationId,
+    this.firestore,
   });
 
   final RoomPreference preferred;
   final int guests;
   final String checkIn;
+  final String? reservationId;
+  final FirebaseFirestore? firestore;
 
   @override
   State<RoomListPage> createState() => _RoomListPageState();
 }
 
 class _RoomListPageState extends State<RoomListPage> {
-  late final List<RoomType> _rooms;
-
   static const Color navy = Color(0xFF17263C);
   static const Color gold = Color(0xFFC9A96A);
   static const Color cream = Color(0xFFF8F5EF);
 
-  @override
-  void initState() {
-    super.initState();
-    _rooms = buildRooms(widget.preferred);
+  final Set<String> _expandedHotelIds = {};
+
+  bool _isSelectingHotel = false;
+
+  Future<void> _selectHotel(
+    String hotelId,
+    Map<String, dynamic> hotel,
+  ) async {
+    if (_isSelectingHotel) return;
+
+    if (widget.reservationId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Reservation ID is missing. Please try again.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSelectingHotel = true;
+    });
+
+    try {
+      final firestore =
+          widget.firestore ?? FirebaseFirestore.instance;
+
+      await firestore
+          .collection('reservations')
+          .doc(widget.reservationId)
+          .update({
+        'hotelId': hotelId,
+        'hotelName': hotel['name']?.toString() ?? 'Unnamed Hotel',
+        'hotelLocation':
+            hotel['location']?.toString() ?? 'Location unavailable',
+        'pricePerNight':
+            (hotel['pricePerNight'] as num?)?.toDouble() ?? 0,
+        'hotelSelectedAt': FieldValue.serverTimestamp(),
+        'status': 'Hotel Selected',
+      });
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${hotel['name'] ?? 'Hotel'} selected successfully!',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to select hotel: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSelectingHotel = false;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Choose Your Room'),
+        title: const Text('Choose Your Hotel'),
       ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            // Booking summary card
+            // Booking summary
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -102,9 +168,8 @@ class _RoomListPageState extends State<RoomListPage> {
 
             const SizedBox(height: 28),
 
-            // Section heading
             const Text(
-              'Available Rooms',
+              'Available Hotels',
               style: TextStyle(
                 fontSize: 23,
                 fontWeight: FontWeight.bold,
@@ -115,7 +180,7 @@ class _RoomListPageState extends State<RoomListPage> {
             const SizedBox(height: 8),
 
             Text(
-              'Explore our rooms and find the perfect stay.',
+              'Explore our hotels and find the perfect stay.',
               style: TextStyle(
                 color: Colors.grey.shade600,
                 fontSize: 14,
@@ -124,69 +189,123 @@ class _RoomListPageState extends State<RoomListPage> {
 
             const SizedBox(height: 20),
 
-            // Room list with animation
-            ExpansionPanelList(
-              elevation: 0,
-              expandedHeaderPadding: const EdgeInsets.symmetric(
-                vertical: 4,
-              ),
-              expansionCallback: (int index, bool isExpanded) {
-                setState(() {
-                  _rooms[index].isExpanded = isExpanded;
-                });
-              },
-              children: _rooms.map<ExpansionPanel>((RoomType room) {
-                return ExpansionPanel(
-                  isExpanded: room.isExpanded,
-                  canTapOnHeader: true,
-                  backgroundColor: Colors.white,
-                  headerBuilder: (
-                    BuildContext context,
-                    bool isExpanded,
-                  ) {
-                    return Material(
-                      color: Colors.transparent,
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                        ),
-                        leading: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: cream,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            room.icon,
-                            color: navy,
-                          ),
-                        ),
-                        title: Text(
-                          room.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: navy,
-                          ),
-                        ),
-                        subtitle: Text(
-                          room.name == _getPreferredRoomName()
-                              ? 'Recommended for you'
-                              : 'View room details',
-                          style: TextStyle(
-                            color: room.name == _getPreferredRoomName()
-                                ? gold
-                                : Colors.grey.shade600,
-                          ),
-                        ),
+            // Load hotels from Cloud Firestore
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: (widget.firestore ?? FirebaseFirestore.instance)
+                  .collection('hotels')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState ==
+                    ConnectionState.waiting) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(30),
+                      child: CircularProgressIndicator(),
+                    ),
+                  );
+                }
+
+                if (snapshot.hasError) {
+                  return const Center(
+                    child: Text(
+                      'Unable to load hotels. Please try again.',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                  );
+                }
+
+                final hotels = snapshot.data?.docs ?? [];
+
+                if (hotels.isEmpty) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'No hotels are currently available.',
                       ),
-                    );
+                    ),
+                  );
+                }
+
+                return ExpansionPanelList(
+                  elevation: 0,
+                  expandedHeaderPadding:
+                      const EdgeInsets.symmetric(vertical: 4),
+                  expansionCallback: (index, isExpanded) {
+                    final hotelId = hotels[index].id;
+
+                    setState(() {
+                      if (isExpanded) {
+                        _expandedHotelIds.remove(hotelId);
+                      } else {
+                        _expandedHotelIds.add(hotelId);
+                      }
+                    });
                   },
-                  body: AnimatedSize(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: Container(
+                  children: hotels.map((hotelDocument) {
+                    final hotel = hotelDocument.data();
+                    final hotelId = hotelDocument.id;
+
+                    final name =
+                        hotel['name']?.toString() ?? 'Unnamed Hotel';
+
+                    final location =
+                        hotel['location']?.toString() ??
+                            'Location unavailable';
+
+                    final description =
+                        hotel['description']?.toString() ??
+                            'No description available.';
+
+                    final price =
+                        (hotel['pricePerNight'] as num?)
+                                ?.toDouble() ??
+                            0;
+
+                    final rating =
+                        (hotel['rating'] as num?)?.toDouble() ?? 0;
+
+                    return ExpansionPanel(
+                      isExpanded:
+                          _expandedHotelIds.contains(hotelId),
+                      canTapOnHeader: true,
+                      backgroundColor: Colors.white,
+                      headerBuilder: (context, isExpanded) {
+                        return ListTile(
+                          contentPadding:
+                              const EdgeInsets.symmetric(
+                            horizontal: 16,
+                          ),
+                          leading: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: cream,
+                              borderRadius:
+                                  BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.hotel_outlined,
+                              color: navy,
+                            ),
+                          ),
+                          title: Text(
+                            name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: navy,
+                            ),
+                          ),
+                          subtitle: Text(location),
+                          trailing: Text(
+                            'RM ${price.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              color: navy,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        );
+                      },
+                      body: Container(
                         width: double.infinity,
                         padding: const EdgeInsets.fromLTRB(
                           20,
@@ -195,18 +314,49 @@ class _RoomListPageState extends State<RoomListPage> {
                           20,
                         ),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
                           children: [
                             const Divider(),
                             const SizedBox(height: 8),
+
                             Text(
-                              room.description,
+                              description,
                               style: TextStyle(
                                 color: Colors.grey.shade700,
                                 height: 1.5,
                               ),
                             ),
+
                             const SizedBox(height: 16),
+
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.star,
+                                  color: gold,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  rating.toStringAsFixed(1),
+                                  style: const TextStyle(
+                                    color: navy,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const Spacer(),
+                                const Text(
+                                  'Per night',
+                                  style: TextStyle(
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 12),
+
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -214,7 +364,8 @@ class _RoomListPageState extends State<RoomListPage> {
                               ),
                               decoration: BoxDecoration(
                                 color: cream,
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius:
+                                    BorderRadius.circular(12),
                               ),
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -235,18 +386,54 @@ class _RoomListPageState extends State<RoomListPage> {
                                 ],
                               ),
                             ),
+
+                            const SizedBox(height: 20),
+
+                            // Select hotel button
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                onPressed: _isSelectingHotel
+                                    ? null
+                                    : () => _selectHotel(
+                                          hotelId,
+                                          hotel,
+                                        ),
+                                icon: _isSelectingHotel
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child:
+                                            CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.check_circle_outline,
+                                      ),
+                                label: Text(
+                                  _isSelectingHotel
+                                      ? 'Selecting Hotel...'
+                                      : 'Select This Hotel',
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: navy,
+                                  foregroundColor: Colors.white,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  }).toList(),
                 );
-              }).toList(),
+              },
             ),
 
             const SizedBox(height: 20),
 
-            // Footer
             Center(
               child: Text(
                 'Thank you for choosing us',
@@ -262,16 +449,5 @@ class _RoomListPageState extends State<RoomListPage> {
         ),
       ),
     );
-  }
-
-  String _getPreferredRoomName() {
-    switch (widget.preferred) {
-      case RoomPreference.single:
-        return 'Single Room';
-      case RoomPreference.double:
-        return 'Double Room';
-      case RoomPreference.family:
-        return 'Family Room';
-    }
   }
 }

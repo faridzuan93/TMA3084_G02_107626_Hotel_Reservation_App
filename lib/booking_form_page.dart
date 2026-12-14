@@ -97,7 +97,8 @@ class _BookingFormPageState extends State<BookingFormPage> {
       final checkInText =
           MaterialLocalizations.of(context).formatShortDate(_checkIn!);
 
-      await FirebaseFirestore.instance.collection('reservations').add({
+      final reservationRef =
+    await FirebaseFirestore.instance.collection('reservations').add({
         'userId': user.uid,
         'guestName': guest,
         'phoneNumber': _phoneController.text.trim(),
@@ -119,15 +120,16 @@ class _BookingFormPageState extends State<BookingFormPage> {
       );
 
       Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => RoomListPage(
-            preferred: _room,
-            guests: _guests.round(),
-            checkIn: checkInText,
-          ),
-        ),
-      );
+  context,
+  MaterialPageRoute<void>(
+    builder: (_) => RoomListPage(
+      preferred: _room,
+      guests: _guests.round(),
+      checkIn: checkInText,
+      reservationId: reservationRef.id,
+    ),
+  ),
+);
     } catch (e) {
       if (!mounted) return;
 
