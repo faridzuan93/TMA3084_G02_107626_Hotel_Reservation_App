@@ -1,17 +1,57 @@
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
-import 'package:lesson_08_widgets/main.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:lesson_08_widgets/auth/login_page.dart';
 import 'package:lesson_08_widgets/room_type.dart';
 import 'package:lesson_08_widgets/validators.dart';
 import 'package:lesson_08_widgets/room_list_page.dart';
 
-void main() {
-  // App test
-  testWidgets('Hotel reservation app loads', (WidgetTester tester) async {
-    await tester.pumpWidget(const HotelReservationApp());
-    await tester.pumpAndSettle();
+Future<void> addTestHotels(FakeFirebaseFirestore firestore) async {
+  await firestore.collection('hotels').add({
+    'name': 'Riverside Majestic Hotel',
+    'location': 'Kuching, Sarawak',
+    'description': 'Comfortable city hotel',
+    'pricePerNight': 250,
+    'rating': 4.5,
+    'imageUrl': '',
+  });
 
-    expect(find.text('Reserve Your Stay'), findsOneWidget);
+  await firestore.collection('hotels').add({
+    'name': 'Grand Margherita Hotel',
+    'location': 'Kuching, Sarawak',
+    'description': 'Waterfront hotel',
+    'pricePerNight': 320,
+    'rating': 4.4,
+    'imageUrl': '',
+  });
+
+  await firestore.collection('hotels').add({
+    'name': 'Imperial Hotel Kuching',
+    'location': 'Kuching, Sarawak',
+    'description': 'Modern city accommodation',
+    'pricePerNight': 220,
+    'rating': 4.2,
+    'imageUrl': '',
+  });
+}
+
+void main() {
+  // Login page test
+  testWidgets('Login page loads', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: LoginPage(),
+      ),
+    );
+
+    expect(find.text('Hotel Reservation'), findsOneWidget);
+    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Sign In'), findsOneWidget);
+    expect(
+      find.text("Don't have an account? Register"),
+      findsOneWidget,
+    );
   });
 
   // Room type tests
@@ -113,78 +153,83 @@ void main() {
     expect(validateAgreement(true), null);
   });
 
-  // Room list widget tests
-  testWidgets('Room list displays booking summary and available rooms',
+  // Firestore hotel list tests
+  testWidgets('Hotel list displays booking summary and hotels',
       (WidgetTester tester) async {
+    final firestore = FakeFirebaseFirestore();
+    await addTestHotels(firestore);
+
     await tester.pumpWidget(
       MaterialApp(
         home: RoomListPage(
           preferred: RoomPreference.double,
           guests: 2,
           checkIn: '1 Dec 2026',
+          firestore: firestore,
         ),
       ),
     );
 
     await tester.pumpAndSettle();
 
-    expect(find.text('Choose Your Room'), findsOneWidget);
+    expect(find.text('Choose Your Hotel'), findsOneWidget);
     expect(find.text('YOUR BOOKING'), findsOneWidget);
     expect(find.text('Check-in: 1 Dec 2026'), findsOneWidget);
     expect(find.text('2 guests'), findsOneWidget);
-    expect(find.text('Available Rooms'), findsOneWidget);
+    expect(find.text('Available Hotels'), findsOneWidget);
 
-    expect(find.text('Single Room'), findsOneWidget);
-    expect(find.text('Double Room'), findsOneWidget);
-    expect(find.text('Family Room'), findsOneWidget);
-
-    expect(
-      find.text('Two guests, one double bed. RM 180 per night.'),
-      findsOneWidget,
-    );
+    expect(find.text('Riverside Majestic Hotel'), findsOneWidget);
+    expect(find.text('Grand Margherita Hotel'), findsOneWidget);
+    expect(find.text('Imperial Hotel Kuching'), findsOneWidget);
   });
 
-  testWidgets('User can expand a room to view its details',
+  testWidgets('User can expand a hotel to view its details',
       (WidgetTester tester) async {
+    final firestore = FakeFirebaseFirestore();
+    await addTestHotels(firestore);
+
     await tester.pumpWidget(
       MaterialApp(
         home: RoomListPage(
           preferred: RoomPreference.double,
           guests: 2,
           checkIn: '1 Dec 2026',
+          firestore: firestore,
         ),
       ),
     );
 
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Single Room'));
+    await tester.tap(find.text('Riverside Majestic Hotel'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('One guest, one single bed. RM 120 per night.'),
-      findsOneWidget,
-    );
+    expect(find.text('Comfortable city hotel'), findsOneWidget);
+    expect(find.text('4.5'), findsOneWidget);
+    expect(find.text('Per night'), findsNWidgets(3));
   });
 
-  testWidgets('Room list displays the recommended room',
+  testWidgets('Hotel list displays prices and locations',
       (WidgetTester tester) async {
+    final firestore = FakeFirebaseFirestore();
+    await addTestHotels(firestore);
+
     await tester.pumpWidget(
       MaterialApp(
         home: RoomListPage(
           preferred: RoomPreference.family,
           guests: 4,
           checkIn: '1 Dec 2026',
+          firestore: firestore,
         ),
       ),
     );
 
     await tester.pumpAndSettle();
 
-    expect(find.text('Recommended for you'), findsOneWidget);
-    expect(
-      find.text('Four guests, two beds, living area. RM 260 per night.'),
-      findsOneWidget,
-    );
+    expect(find.text('Kuching, Sarawak'), findsNWidgets(3));
+    expect(find.text('RM 250'), findsOneWidget);
+    expect(find.text('RM 320'), findsOneWidget);
+    expect(find.text('RM 220'), findsOneWidget);
   });
 }
