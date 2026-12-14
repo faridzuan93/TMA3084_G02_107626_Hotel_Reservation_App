@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'room_list_page.dart';
 import 'room_type.dart';
@@ -22,6 +24,7 @@ class _BookingFormPageState extends State<BookingFormPage> {
   RoomPreference _room = RoomPreference.double;
   bool _breakfast = false;
   bool _accepted = false;
+  bool _isSaving = false;
 
   String? _dateError;
   String? _policyError;
@@ -55,7 +58,10 @@ class _BookingFormPageState extends State<BookingFormPage> {
     });
   }
 
-  void _submit() {
+  
+  Future<void> _submit() async {
+    if (_isSaving) return;
+
     final formIsValid = _formKey.currentState!.validate();
 
     final dateError = validateCheckIn(_checkIn);
@@ -70,28 +76,87 @@ class _BookingFormPageState extends State<BookingFormPage> {
       return;
     }
 
-    final guest = _nameController.text.trim();
+    final user = FirebaseAuth.instance.currentUser;
 
-    final checkInText =
-        MaterialLocalizations.of(context).formatShortDate(_checkIn!);
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please sign in before making a reservation.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      final guest = _nameController.text.trim();
+
+      final checkInText =
+          MaterialLocalizations.of(context).formatShortDate(_checkIn!);
+
+      await FirebaseFirestore.instance.collection('reservations').add({
+        'userId': user.uid,
+        'guestName': guest,
+        'phoneNumber': _phoneController.text.trim(),
+        'checkIn': Timestamp.fromDate(_checkIn!),
+        'checkInDisplay': checkInText,
+        'guests': _guests.round(),
+        'roomPreference': _room.name,
+        'breakfast': _breakfast,
+        'status': 'Pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Reservation saved for $guest'),
+        ),
+      );
+
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => RoomListPage(
+            preferred: _room,
+            guests: _guests.round(),
+            checkIn: checkInText,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to save reservation: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+
+  Future<void> _logout() async {
+  try {
+    await FirebaseAuth.instance.signOut();
+  } catch (e) {
+    if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Booking saved for $guest'),
-      ),
-    );
-
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => RoomListPage(
-          preferred: _room,
-          guests: _guests.round(),
-          checkIn: checkInText,
-        ),
-      ),
+      SnackBar(content: Text('Logout failed: $e')),
     );
   }
+}
 
   Widget _sectionTitle(String title, String subtitle, IconData icon) {
     return Padding(
@@ -165,12 +230,17 @@ class _BookingFormPageState extends State<BookingFormPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Hotel Reservation'),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: Icon(Icons.hotel_outlined),
-          ),
-        ],
+        actions: [
+  IconButton(
+    tooltip: 'Sign out',
+    icon: const Icon(Icons.logout),
+    onPressed: _logout,
+  ),
+  const Padding(
+    padding: EdgeInsets.only(right: 16),
+    child: Icon(Icons.hotel_outlined),
+  ),
+],
       ),
       body: SafeArea(
         child: TweenAnimationBuilder<double>(
@@ -487,10 +557,21 @@ class _BookingFormPageState extends State<BookingFormPage> {
 
                   // Reserve button
                   FilledButton.icon(
-                    onPressed: _submit,
-                    icon: const Icon(Icons.arrow_forward),
-                    label: const Text('Reserve Your Stay'),
-                  ),
+  onPressed: _isSaving ? null : _submit,
+  icon: _isSaving
+      ? const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Colors.white,
+          ),
+        )
+      : const Icon(Icons.arrow_forward),
+  label: Text(
+    _isSaving ? 'Saving Reservation...' : 'Reserve Your Stay',
+  ),
+),
 
                   const SizedBox(height: 16),
 
